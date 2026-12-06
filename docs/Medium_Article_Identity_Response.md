@@ -22,6 +22,18 @@ Second, disable the account. In Entra ID that is a Microsoft Graph call: set acc
 
 Third, keep the loud notification. The ticket and the page still happen. Now they carry the identity action as well: account disabled, at this time, under this incident, with this expiry.
 
+## When the secret belongs to a machine
+
+Not every leaked credential resolves to a person. Half the findings in a real sweep are machine credentials: an AWS access key, a Kubernetes service account token, a provider API key, a database password. There is no account to disable, so the response forks at classification, and the machine branch has its own four moves.
+
+Revoke at the issuer first. Deactivate the access key in IAM, revoke the token at the provider, delete the legacy service account token in the cluster. Revocation stops the credential working everywhere at once, including the places you have not found yet. It is the machine equivalent of switching the account off.
+
+Then quarantine the workload. Revoking breaks the application that was legitimately using the credential, so the workload gets the same treatment as the disabled user: scaled down or isolated with a NetworkPolicy until it is redeployed with the replacement secret. And mind the mount trap. A secret mounted as a volume updates in place; a secret injected as an environment variable does not. The pod keeps serving the leaked value until it restarts. Teams "rotate" secrets every week and leave the old one running because nobody forced the rollout.
+
+Then audit the exposure window: CloudTrail for the cloud key, the provider's usage log for the API key, the Kubernetes audit log for what that service account actually did. Production-critical workloads sit behind the same approval gate as tier-0 accounts, because auto-quarantining the wrong deployment is its own incident.
+
+The prevention is parallel too. Workload identity federation and short-lived projected tokens make the credential in the repo worthless by the time anyone finds it, and an external secrets operator syncing from a vault means the replacement propagates from one place. A leaked short-lived token is a non-event. A leaked static key is an incident. The fork still matters; prevention just shrinks the machine branch over time.
+
 ## The safeguards are the design
 
 Auto-disabling accounts is a loaded weapon, and the safeguards are not decoration. They are the difference between a control and an incident generator.

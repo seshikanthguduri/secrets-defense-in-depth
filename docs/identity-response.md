@@ -147,6 +147,44 @@ to Entra ID through Entra Connect.
   overwritten by the next sync. The incident ticket states which side
   owns the account state until the incident closes.
 
+## The machine branch: when the credential is not a person
+
+Everything above assumes the leaked credential resolves to a
+directory identity. Many do not: cloud access keys, Kubernetes
+service account tokens, provider API tokens, database passwords.
+There is no account to disable and no one to assign training to.
+So Line 3 forks at classification (`response_router.py`): human
+credentials go to the identity responder described here, machine
+credentials go to the machine responder
+(`machine_response.py`), which answers the same question in
+machine terms: what can this credential still do, and how fast
+does that stop being true?
+
+The machine response runs in a fixed order. **Resolve**: the
+credential fingerprint (an identifier, never the secret value) is
+looked up in a credential inventory that maps it to its issuer,
+owner team, workload, and scope. **Revoke at the issuer first**:
+deactivate the access key at the cloud IAM, delete the token
+Secret, revoke the token at the provider, because issuer-side
+revocation stops the credential everywhere at once. **Quarantine
+the workload**: an explicit plan, scale to zero or a quarantine
+NetworkPolicy, always ending in a rollout restart, because
+env-injected secrets do not update until pods restart. **Audit
+the exposure window**: the result carries a structured follow-up
+naming the audit source for the issuer (CloudTrail, the
+Kubernetes audit log, the provider usage log, the database audit
+log), because revocation says nothing about what the credential
+did while it was alive.
+
+The safeguards rhyme with the human branch: dry-run by default;
+production-critical workloads are never auto-revoked or
+auto-quarantined and return `pending_approval` instead; every
+action lands in the same audit sink; and restore is verified,
+meaning the replacement is issued through the vault and the
+quarantine lifted only after the responder checks that the old
+credential now fails at the issuer. The operator procedure,
+command by command, is in `docs/kubernetes-response-runbook.md`.
+
 ## Rollout phases
 
 Roll out in the order that builds trust in the automation. Each phase
