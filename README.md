@@ -17,6 +17,9 @@ A single secret scanner at a single point in the workflow always has cracks:
   scanner's rules do not recognize sails through a guardrail that is working
   exactly as designed.
 * A finding that lands in a dashboard nobody watches changes nothing.
+* Rotation replaces the credential, but the account that leaked it is
+  still standing. If that account is the compromised thing, the fresh
+  credential leaks the same way the old one did.
 
 ## The pattern: two lines of defense, one detector set, loud notification
 
@@ -40,6 +43,26 @@ Because both lines share one detector module (`patterns.py`), improving a
 detector improves both, and the sweep continuously audits the guardrail:
 anything the sweep finds in recent commits is a guardrail gap to close.
 
+### Line 3: identity response
+
+Detection says a secret leaked. It does not say whose account an
+attacker can now walk in with. **Identity response**
+(`identity_response.py`) resolves the identity behind a finding
+(commit author, credential metadata, repo ownership mapping) to a
+directory identity, and disables that account while the credential is
+rotated: cloud-only accounts through Microsoft Graph, on-prem and
+hybrid accounts through a disabled-identities list consumed by a
+Group Policy distributed script that calls `Disable-ADAccount` (see
+`gpo/README.md`). It is built to be safe to automate: dry-run by
+default, protected accounts (break-glass, tier-0, allowlisted service
+accounts) are never auto-disabled and go to dual approval instead,
+every disable is time-boxed, and every decision lands in an audit
+sink. Restoration is training-gated: a disable assigns the owner a
+safe-secrets-handling task in Workday, and re-enable checks that task
+first, so access comes back when the training is done, not just when
+a timer runs out (a security approver can override, audited). Full
+design: `docs/identity-response.md`.
+
 ## Architecture
 
 ```
@@ -55,8 +78,17 @@ anything the sweep finds in recent commits is a guardrail gap to close.
                                     ▼
                              ┌──────────────┐   ticket ──► tracking system
                              │   NOTIFY     │   page   ──► on-call / escalation
-                             └──────────────┘   (MockSink in this demo:
-                                                  JSON lines to file/stdout)
+                             └──────┬───────┘   (MockSink in this demo:
+                                    │            JSON lines to file/stdout)
+                                    │ owner resolution
+                                    ▼
+                             ┌──────────────┐   Graph ────► Entra ID disable
+                             │   IDENTITY   │   GPO list ─► AD disable
+                             │   RESPONSE   │   Workday ──► training task
+                             └──────────────┘   (dry-run by default;
+                                                  protected accounts gated;
+                                                  re-enable needs the
+                                                  training complete)
 ```
 
 ## Run it
@@ -81,6 +113,9 @@ Exit code is 1 when findings exist, 0 when clean — ready for hooks and CI.
 * All test secrets are obviously fake (`AKIAEXAMPLE…`).
 * `MockSink` is the integration seam: swap it for a real ticketing/paging
   client and the rest of the system is unchanged.
+* Identity response ships with the same seams: a mock directory, a
+  mock Graph client, a mock Workday client, and dry-run as the
+  default mode. Nothing in the demo can disable a real account.
 
 ## Alternatives, and how to choose
 
