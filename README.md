@@ -63,6 +63,15 @@ first, so access comes back when the training is done, not just when
 a timer runs out (a security approver can override, audited). Full
 design: `docs/identity-response.md`.
 
+Not every credential belongs to a person: a router
+(`response_router.py`) classifies each finding, and machine
+credentials (access keys, service account tokens, provider tokens,
+database passwords) go to the machine responder
+(`machine_response.py`): revoke at the issuer first, quarantine
+the workload behind an approval gate if it is production-critical,
+and audit the exposure window. Runbook:
+`docs/kubernetes-response-runbook.md`.
+
 ## Architecture
 
 ```
