@@ -1,0 +1,51 @@
+# Quarantine NetworkPolicy for the machine branch of Line 3
+# (see src/defense_in_depth/machine_response.py and
+# docs/kubernetes-response-runbook.md).
+#
+# What it does: default-deny egress for the selected pods, with one
+# exception, DNS. The workload keeps running and keeps serving
+# inbound traffic, but it cannot reach anything outbound, so a leaked
+# credential in its hands has nowhere to go while responders revoke
+# it at the issuer and replace it through the vault.
+#
+# How to use it:
+#   1. Set metadata.namespace to the workload's namespace.
+#   2. Replace the podSelector matchLabels below with the workload's
+#      pod labels. The policy applies to exactly those pods.
+#   3. kubectl apply -f k8s/quarantine-networkpolicy.yaml
+#   4. Remove it when the incident closes:
+#      kubectl delete networkpolicy leak-response-quarantine -n <namespace>
+#
+# The labels on the policy itself are how responders and auditors
+# find quarantines that were never lifted:
+#   kubectl get networkpolicy -A -l defense-in-depth/response=quarantine
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: leak-response-quarantine
+  # namespace: payments        # set to the workload's namespace
+  labels:
+    app.kubernetes.io/managed-by: secrets-defense-in-depth
+    defense-in-depth/response: quarantine
+spec:
+  # Replace with the quarantined workload's pod labels.
+  podSelector:
+    matchLabels:
+      app: replace-me
+  policyTypes:
+    - Egress
+  egress:
+    # DNS only: name resolution keeps working so logs and errors stay
+    # meaningful, and nothing else leaves the pod.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
